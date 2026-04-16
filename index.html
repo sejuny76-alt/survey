@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>26 건축계획특론 현장조사</title>
+    
+    <!-- 모바일 호환성을 위해 표준 라이브러리를 순서대로 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;800&display=swap');
+        body { 
+            font-family: 'Pretendard', sans-serif; 
+            background-color: #f8fafc; 
+            margin: 0; padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom); }
+        input, textarea, select { font-size: 16px !important; } /* 아이폰 줌 방지 */
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+        // 모바일 브라우저가 즉시 해석 가능한 순수 JS (React.createElement) 방식 사용
+        const { useState, useEffect, createElement: h } = React;
+
+        const App = () => {
+            const [view, setView] = useState('form'); 
+            const [reports, setReports] = useState([]);
+            const [categories] = useState(['통로(Path)', '모서리(Edge)', '구역(District)', '결절점(Node)', '랜드마크(Landmark)', '간판_방향', '간판_안내', '간판_설명', '기타']);
+
+            const initialForm = {
+                siteName: '', date: new Date().toISOString().split('T')[0], address: '', surveyor: '',
+                buildingName: '', floor: '1F', category: '통로(Path)', locationDesc: '', description: '', remarks: '', photoPreview: null
+            };
+            const [formData, setFormData] = useState(initialForm);
+
+            // 로컬 스토리지 데이터 로드
+            useEffect(() => {
+                const saved = localStorage.getItem('survey_v2');
+                if (saved) setReports(JSON.parse(saved));
+                setTimeout(() => lucide.createIcons(), 300);
+            }, []);
+
+            // 데이터 저장 시 스토리지 업데이트 및 아이콘 재생성
+            useEffect(() => {
+                localStorage.setItem('survey_v2', JSON.stringify(reports));
+                lucide.createIcons();
+            }, [reports, view]);
+
+            const handlePhoto = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const MAX_W = 800;
+                        let w = img.width, h = img.height;
+                        if (w > MAX_W) { h *= MAX_W / w; w = MAX_W; }
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        setFormData(p => ({ ...p, photoPreview: canvas.toDataURL('image/jpeg', 0.7) }));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const saveReport = (e) => {
+                e.preventDefault();
+                const newReport = { ...formData, id: Date.now() };
+                setReports([newReport, ...reports]);
+                setFormData({ ...initialForm, siteName: formData.siteName, surveyor: formData.surveyor });
+                alert('저장되었습니다.');
+                setView('list');
+            };
+
+            const downloadExcel = () => {
+                if (reports.length === 0) return alert('기록이 없습니다.');
+                const ws = XLSX.utils.json_to_sheet(reports.map(r => ({
+                    '카테고리': r.category, '현장명': r.siteName, '날짜': r.date, '조사자': r.surveyor,
+                    '위치': `${r.buildingName} ${r.floor}`, '상세위치': r.locationDesc, '내용': r.description, '비고': r.remarks
+                })));
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Survey");
+                XLSX.writeFile(wb, `현장조사_${new Date().getTime()}.xlsx`);
+            };
+
+            const Icon = (name) => h('i', { 'data-lucide': name, className: 'w-5 h-5' });
+
+            return h('div', { className: 'max-w-md mx-auto min-h-screen bg-white shadow-lg relative pb-20' },
+                // Header
+                h('header', { className: 'bg-slate-900 text-white p-4 sticky top-0 z-50 flex justify-between items-center' },
+                    h('h1', { className: 'font-bold' }, '현장조사 시스템'),
+                    view === 'list' && h('button', { onClick: downloadExcel, className: 'text-xs bg-emerald-600 px-3 py-1 rounded-full' }, 'Excel 추출')
+                ),
+
+                // Main
+                h('main', { className: 'p-4' },
+                    view === 'form' ? h('form', { onSubmit: saveReport, className: 'space-y-4' },
+                        h('div', { className: 'space-y-3 bg-slate-50 p-4 rounded-2xl' },
+                            h('input', { required: true, placeholder: '현장 이름', value: formData.siteName, onChange: e => setFormData({...formData, siteName: e.target.value}), className: 'w-full p-3 border rounded-xl' }),
+                            h('div', { className: 'grid grid-cols-2 gap-2' },
+                                h('input', { type: 'date', value: formData.date, onChange: e => setFormData({...formData, date: e.target.value}), className: 'p-3 border rounded-xl' }),
+                                h('input', { placeholder: '조사자', value: formData.surveyor, onChange: e => setFormData({...formData, surveyor: e.target.value}), className: 'p-3 border rounded-xl' })
+                            ),
+                            h('div', { className: 'grid grid-cols-2 gap-2' },
+                                h('input', { placeholder: '건물/구역', value: formData.buildingName, onChange: e => setFormData({...formData, buildingName: e.target.value}), className: 'p-3 border rounded-xl' }),
+                                h('select', { value: formData.floor, onChange: e => setFormData({...formData, floor: e.target.value}), className: 'p-3 border rounded-xl' },
+                                    ['B1', '1F', '2F', '3F', '4F', '옥상', '외부'].map(f => h('option', { key: f, value: f }, f))
+                                )
+                            ),
+                            h('input', { required: true, placeholder: '위치 간략 설명', value: formData.locationDesc, onChange: e => setFormData({...formData, locationDesc: e.target.value}), className: 'w-full p-3 border rounded-xl' })
+                        ),
+                        h('div', { className: 'flex flex-wrap gap-2' },
+                            categories.map(c => h('button', { key: c, type: 'button', onClick: () => setFormData({...formData, category: c}), className: `px-3 py-1.5 rounded-full text-xs font-bold border ${formData.category === c ? 'bg-slate-800 text-white' : 'bg-white text-slate-400'}` }, c))
+                        ),
+                        h('div', { className: 'relative h-40 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center bg-slate-50 overflow-hidden' },
+                            formData.photoPreview ? h('img', { src: formData.photoPreview, className: 'w-full h-full object-cover' }) : [
+                                h('i', { 'data-lucide': 'camera', className: 'text-slate-300 w-10 h-10' }),
+                                h('p', { className: 'text-xs text-slate-400 mt-2' }, '사진 촬영하기')
+                            ],
+                            h('input', { type: 'file', accept: 'image/*', capture: 'environment', onChange: handlePhoto, className: 'absolute inset-0 opacity-0' })
+                        ),
+                        h('textarea', { placeholder: '조사 내용', rows: 4, value: formData.description, onChange: e => setFormData({...formData, description: e.target.value}), className: 'w-full p-4 border rounded-2xl' }),
+                        h('button', { className: 'w-full py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg' }, '저장하기')
+                    ) : h('div', { className: 'space-y-4' },
+                        reports.map(r => h('div', { key: r.id, className: 'border rounded-2xl overflow-hidden shadow-sm bg-white' },
+                            r.photoPreview && h('img', { src: r.photoPreview, className: 'w-full h-40 object-cover' }),
+                            h('div', { className: 'p-4' },
+                                h('div', { className: 'flex justify-between' }, h('span', { className: 'text-blue-600 text-xs font-bold' }, r.category), h('span', { className: 'text-slate-400 text-[10px]' }, r.date)),
+                                h('h3', { className: 'font-bold mt-1' }, r.siteName),
+                                h('p', { className: 'text-xs text-slate-500 mt-1' }, r.description)
+                            )
+                        ))
+                    )
+                ),
+
+                // Footer Nav
+                h('nav', { className: 'fixed bottom-0 left-0 right-0 bg-white border-t p-3 flex justify-around safe-area-bottom' },
+                    h('button', { onClick: () => setView('form'), className: `p-2 ${view === 'form' ? 'text-blue-600' : 'text-slate-400'}` }, Icon('plus-square')),
+                    h('button', { onClick: () => setView('list'), className: `p-2 ${view === 'list' ? 'text-blue-600' : 'text-slate-400'}` }, Icon('database'))
+                )
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(h(App));
+    </script>
+</body>
+</html>
